@@ -195,20 +195,25 @@ const screens = {
     const categories = data.categories
       .filter(({ id }) => spent(year, id))
       .sort((a, b) => spent(year, b.id) - spent(year, a.id))
+    const thisMonth = today().slice(0, 7)
+    const monthsSoFar = months.filter(month => month <= thisMonth)
+    const averageRupees = id =>
+      Math.round(monthsSoFar.reduce((total, month) => total + spent(month, id), 0) / monthsSoFar.length / 100)
+    const cell = (amount, props) => el('td', {}, amount ? el('a', props, money(amount)) : '')
     const matrixRow = (name, id = '') => el('tr', {},
       el('th', {}, name),
-      ...[year, ...months].map(period => {
-        const amount = spent(period, id)
-        return el('td', {}, amount ? el('a', period === year ? {} : { href: `#month/${period}/${id}` }, money(amount)) : '')
-      }))
+      ...months.map(month => cell(spent(month, id), { href: `#month/${month}/${id}` })),
+      cell(spent(year, id)),
+      cell(averageRupees(id) * 100))
     return [
       pager(year, `#year/${year - 1}`, `#year/${Number(year) + 1}`),
       el('div', { className: 'matrix' }, el('table', {},
         el('tr', {},
           el('th', {}),
+          ...months.map(month => el('th', { ariaCurrent: month === thisMonth ? 'date' : 'false' },
+            formatDate(`${month}-01`, { month: 'short' }))),
           el('th', {}, 'Total'),
-          ...months.map(month => el('th', { ariaCurrent: month === today().slice(0, 7) ? 'date' : 'false' },
-            formatDate(`${month}-01`, { month: 'short' })))),
+          el('th', {}, 'YTD avg')),
         ...categories.map(({ id, name }) => matrixRow(name, id)),
         matrixRow('Total'))),
     ]

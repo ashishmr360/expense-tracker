@@ -197,7 +197,7 @@ tr:first-child th {
   color: var(--muted);
 }
 
-td:nth-child(2) a,
+td:nth-last-child(2) a,
 tr:last-child :is(th, a) {
   font-weight: 600;
 }
