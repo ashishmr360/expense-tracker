@@ -1,5 +1,6 @@
 const KEY = 'expense-tracker'
 const DRIVE_KEY = 'expense-tracker-drive'
+const LINK_FORMAT = /^https:\/\/script\.google\.com\/.+\/exec$/
 const THREE_DAYS = 3 * 24 * 60 * 60 * 1000
 const CATEGORIES = [
   'Food', 'Investment', 'Entertainment', 'Donation', 'Groceries', 'Bike', 'Mom',
@@ -8,7 +9,6 @@ const CATEGORIES = [
 
 const expenseForm = document.querySelector('#expense form')
 const incomeForm = document.querySelector('#income form')
-const backupInput = document.querySelector('#backup')
 
 const load = () => JSON.parse(localStorage.getItem(KEY)) ?? {
   categories: CATEGORIES.map(name => ({ id: name.toLowerCase().replace(/\W+/g, '-'), name, hidden: false })),
@@ -136,46 +136,45 @@ const autoBackup = () => navigator.locks.request('backup', async () => {
   if (link && unsavedSince) await sendBackup(link)
 }).catch(() => {})
 
-const backUpNow = async event => {
-  event.preventDefault()
-  if (!load().expenses.length) return toast('Add an expense or restore a backup first')
-  const link = event.target.elements.link.value
-  toast('Backing up…')
+const restoreBackup = async link => {
+  const response = await fetch(link, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
+  const data = await response.json()
+  if (!data) return toast('No backup found in Google Drive')
+  if (!data.categories || !data.expenses || !data.income) throw new Error('Not an expense backup')
+  if (!confirm(`Replace everything in the app with the latest backup of ${data.expenses.length} expenses?`)) return
+  updateDrive({ link })
+  save(data)
+  render()
+  toast('Backup restored')
+}
+
+const askForLink = (action, message, link = '') => {
+  const answer = prompt(message, link)
+  if (answer) useDrive(action, answer.trim())
+}
+
+const useDrive = async (action, link = loadDrive().link) => {
+  if (!LINK_FORMAT.test(link)) return askForLink(action, 'One-time setup: paste your Google Drive link. It ends in /exec.', link)
+  toast('Connecting to Google Drive…')
   try {
-    await navigator.locks.request('backup', () => sendBackup(link))
-    toast('Backed up to Google Drive')
+    await navigator.locks.request('backup', () => action(link))
   } catch {
-    toast('Backup failed. Check the link and your internet connection.')
+    askForLink(action, 'That did not work. Check your internet connection and this link, then tap OK to try again.', link)
   }
 }
+
+const backUp = () => load().expenses.length
+  ? useDrive(async link => {
+    await sendBackup(link)
+    toast('Saved to Google Drive')
+  })
+  : toast('There are no expenses to back up')
 
 const backupWarning = () => {
   const { link, unsavedSince } = loadDrive()
   return link && unsavedSince && Date.now() - unsavedSince > THREE_DAYS
     ? [el('a', { href: '#settings', className: 'warning' }, 'Google Drive backup has not worked for over 3 days. Tap to check.')]
     : []
-}
-
-const exportBackup = () => {
-  const file = new Blob([JSON.stringify(load())], { type: 'application/json' })
-  el('a', { href: URL.createObjectURL(file), download: `expenses-${today()}.json` }).click()
-}
-
-const parseBackup = text => {
-  try {
-    const data = JSON.parse(text)
-    return data.categories && data.expenses && data.income && data
-  } catch {}
-}
-
-backupInput.onchange = async () => {
-  const data = parseBackup(await backupInput.files[0].text())
-  backupInput.value = ''
-  if (!data) return alert('This file is not an expense backup.')
-  if (!confirm(`Replace everything in the app with this backup of ${data.expenses.length} expenses?`)) return
-  save(data)
-  render()
-  toast('Backup restored')
 }
 
 const categoryScreen = (month, categoryId) => {
@@ -276,22 +275,9 @@ const screens = {
     el('h1', {}, 'Settings'),
     el('h2', {}, 'Backup'),
     el('p', { id: 'last-backup' }, lastBackupText()),
-    el('form', { className: 'field', onsubmit: backUpNow },
-      el('input', {
-        name: 'link',
-        type: 'url',
-        value: loadDrive().link ?? '',
-        placeholder: 'Backup script link',
-        ariaLabel: 'Backup script link',
-        pattern: 'https://script\\.google\\.com/.+/exec',
-        title: 'A script.google.com link ending in /exec',
-        required: true,
-      }),
-      el('button', {}, 'Back up now')),
-    el('p', {}, 'To restore, download a file from the Expense backups folder in Google Drive, then choose it here.'),
     el('div', { className: 'actions' },
-      el('button', { onclick: exportBackup }, 'Export backup'),
-      el('button', { onclick: () => backupInput.click() }, 'Restore backup')),
+      el('button', { onclick: backUp }, 'Back up'),
+      el('button', { onclick: () => useDrive(restoreBackup) }, 'Restore')),
     el('h2', {}, 'Categories'),
     ...load().categories.map(({ id, name, hidden }) => {
       const edit = change => update(data => change(data.categories.find(category => category.id === id)))
