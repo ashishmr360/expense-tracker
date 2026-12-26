@@ -1,4 +1,6 @@
 const KEY = 'expense-tracker'
+const DRIVE_KEY = 'expense-tracker-drive'
+const THREE_DAYS = 3 * 24 * 60 * 60 * 1000
 const CATEGORIES = [
   'Food', 'Investment', 'Entertainment', 'Donation', 'Groceries', 'Bike', 'Mom',
   'Transport', 'Fruit & Nut', 'Education', 'Medicine', 'Clothes', 'Travel', 'Gold',
@@ -14,7 +16,15 @@ const load = () => JSON.parse(localStorage.getItem(KEY)) ?? {
   income: {},
 }
 
-const save = data => localStorage.setItem(KEY, JSON.stringify(data))
+const loadDrive = () => JSON.parse(localStorage.getItem(DRIVE_KEY)) ?? {}
+
+const updateDrive = changes => localStorage.setItem(DRIVE_KEY, JSON.stringify({ ...loadDrive(), ...changes }))
+
+const save = data => {
+  localStorage.setItem(KEY, JSON.stringify(data))
+  updateDrive({ unsavedSince: data.expenses.length ? loadDrive().unsavedSince ?? Date.now() : null })
+  autoBackup()
+}
 
 const update = change => {
   const data = load()
@@ -104,6 +114,48 @@ const openIncome = (month, amount) => {
   incomeForm.parentElement.showModal()
 }
 
+const lastBackupText = () => {
+  const { lastBackup, unsavedSince } = loadDrive()
+  if (!lastBackup) return 'Not backed up to Google Drive yet.'
+  const time = new Date(lastBackup).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+  return `Last backup to Google Drive: ${time}.${unsavedSince ? ' Newer changes are waiting to be backed up.' : ''}`
+}
+
+const sendBackup = async link => {
+  const backup = localStorage.getItem(KEY)
+  const response = await fetch(link, { method: 'POST', body: backup, signal: AbortSignal.timeout(60000) })
+  if (await response.text() !== 'saved') throw new Error('Google Drive did not save the backup')
+  updateDrive({ link, lastBackup: Date.now() })
+  if (localStorage.getItem(KEY) === backup) updateDrive({ unsavedSince: null })
+  document.querySelector('.warning')?.remove()
+  document.querySelector('#last-backup')?.replaceChildren(lastBackupText())
+}
+
+const autoBackup = () => navigator.locks.request('backup', async () => {
+  const { link, unsavedSince } = loadDrive()
+  if (link && unsavedSince) await sendBackup(link)
+}).catch(() => {})
+
+const backUpNow = async event => {
+  event.preventDefault()
+  if (!load().expenses.length) return toast('Add an expense or restore a backup first')
+  const link = event.target.elements.link.value
+  toast('Backing up…')
+  try {
+    await navigator.locks.request('backup', () => sendBackup(link))
+    toast('Backed up to Google Drive')
+  } catch {
+    toast('Backup failed. Check the link and your internet connection.')
+  }
+}
+
+const backupWarning = () => {
+  const { link, unsavedSince } = loadDrive()
+  return link && unsavedSince && Date.now() - unsavedSince > THREE_DAYS
+    ? [el('a', { href: '#settings', className: 'warning' }, 'Google Drive backup has not worked for over 3 days. Tap to check.')]
+    : []
+}
+
 const exportBackup = () => {
   const file = new Blob([JSON.stringify(load())], { type: 'application/json' })
   el('a', { href: URL.createObjectURL(file), download: `expenses-${today()}.json` }).click()
@@ -147,6 +199,7 @@ const categoryScreen = (month, categoryId) => {
 const screens = {
   add: () => [
     el('h1', {}, 'Add expense'),
+    ...backupWarning(),
     el('div', { className: 'grid' }, ...load().categories
       .filter(({ hidden }) => !hidden)
       .map(({ id, name }) => el('button', { onclick: () => openExpense({ categoryId: id }) }, name))),
@@ -222,7 +275,20 @@ const screens = {
   settings: () => [
     el('h1', {}, 'Settings'),
     el('h2', {}, 'Backup'),
-    el('p', {}, 'Your expenses are stored only on this phone. Export a backup and keep the file in Google Drive.'),
+    el('p', { id: 'last-backup' }, lastBackupText()),
+    el('form', { className: 'field', onsubmit: backUpNow },
+      el('input', {
+        name: 'link',
+        type: 'url',
+        value: loadDrive().link ?? '',
+        placeholder: 'Backup script link',
+        ariaLabel: 'Backup script link',
+        pattern: 'https://script\\.google\\.com/.+/exec',
+        title: 'A script.google.com link ending in /exec',
+        required: true,
+      }),
+      el('button', {}, 'Back up now')),
+    el('p', {}, 'To restore, download a file from the Expense backups folder in Google Drive, then choose it here.'),
     el('div', { className: 'actions' },
       el('button', { onclick: exportBackup }, 'Export backup'),
       el('button', { onclick: () => backupInput.click() }, 'Restore backup')),
@@ -277,5 +343,8 @@ window.onhashchange = () => {
 }
 
 render()
+autoBackup()
+window.ononline = autoBackup
+document.onvisibilitychange = () => document.hidden || autoBackup()
 navigator.storage.persist()
 navigator.serviceWorker.register('sw.js')
