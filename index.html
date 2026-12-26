@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101311" media="(prefers-color-scheme: dark)">
+  <title>Expenses</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main></main>
+
+  <nav>
+    <a href="#add">Add</a>
+    <a href="#month">Month</a>
+    <a href="#year">Year</a>
+    <a href="#settings">Settings</a>
+  </nav>
+
+  <output></output>
+
+  <dialog id="expense" aria-label="Expense">
+    <form method="dialog">
+      <input type="hidden" name="id">
+      <label class="wide">Amount
+        <input name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" autocomplete="off" enterkeyhint="done" required autofocus>
+      </label>
+      <label>Category <select name="categoryId"></select></label>
+      <label>Date <input name="date" type="date" required></label>
+      <input name="note" class="wide" placeholder="Note (optional)" aria-label="Note" enterkeyhint="done">
+      <div class="actions">
+        <button type="button" name="delete" class="danger">Delete</button>
+        <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="income" aria-label="Income">
+    <form method="dialog">
+      <label class="wide">Monthly income
+        <input name="amount" type="number" inputmode="decimal" min="0" step="0.01" autocomplete="off" enterkeyhint="done" required autofocus>
+      </label>
+      <p class="wide"></p>
+      <div class="actions">
+        <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input id="backup" type="file" hidden>
+</body>
+</html>
